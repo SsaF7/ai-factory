@@ -1,0 +1,2 @@
+# Approval hashes depend on the exact bytes of a profile.
+/profiles/*.json -text

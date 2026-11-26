@@ -1,0 +1,96 @@
+{
+  "template": "demo-title.docx",
+  "title_fields": [
+    "topic",
+    "variant",
+    "student",
+    "group",
+    "year"
+  ],
+  "required_sections": [
+    "Исходные данные",
+    "Расчёт"
+  ],
+  "required_inputs": [
+    "length"
+  ],
+  "margins_mm": {
+    "top": 20.0025,
+    "bottom": 20.0025,
+    "left": 30.00375,
+    "right": 14.993055555555555
+  },
+  "styles": {
+    "heading": {
+      "font": "Times New Roman",
+      "size_pt": 14.0,
+      "bold": true,
+      "alignment": "left",
+      "line_spacing": 1.5,
+      "first_line_mm": 0.0,
+      "before_pt": 0.0,
+      "after_pt": 6.0
+    },
+    "paragraph": {
+      "font": "Times New Roman",
+      "size_pt": 14.0,
+      "bold": false,
+      "alignment": "justify",
+      "line_spacing": 1.5,
+      "first_line_mm": 12.505972222222223,
+      "before_pt": 0.0,
+      "after_pt": 6.0
+    },
+    "caption": {
+      "font": "Times New Roman",
+      "size_pt": 14.0,
+      "bold": false,
+      "alignment": "left",
+      "line_spacing": 1.5,
+      "first_line_mm": 0.0,
+      "before_pt": 0.0,
+      "after_pt": 6.0
+    },
+    "cell": {
+      "font": "Times New Roman",
+      "size_pt": 14.0,
+      "bold": false,
+      "alignment": "left",
+      "line_spacing": 1.5,
+      "first_line_mm": 0.0,
+      "before_pt": 0.0,
+      "after_pt": 6.0
+    },
+    "figure": {
+      "font": "Times New Roman",
+      "size_pt": 14.0,
+      "bold": false,
+      "alignment": "center",
+      "line_spacing": 1.5,
+      "first_line_mm": 0.0,
+      "before_pt": 0.0,
+      "after_pt": 6.0
+    },
+    "equation": {
+      "font": "Times New Roman",
+      "size_pt": 14.0,
+      "bold": false,
+      "alignment": "center",
+      "line_spacing": 1.5,
+      "first_line_mm": 0.0,
+      "before_pt": 0.0,
+      "after_pt": 6.0
+    }
+  },
+  "sources": [
+    {
+      "file": "Образец.docx",
+      "locator": "параметры страницы и стили Factory",
+      "rules": [
+        "margins_mm",
+        "styles"
+      ],
+      "approximate": false
+    }
+  ]
+}

@@ -1,0 +1,95 @@
+{
+  "template": "demo-title.docx",
+  "title_fields": [
+    "topic",
+    "variant",
+    "student",
+    "group",
+    "year"
+  ],
+  "required_sections": [
+    "Исходные данные",
+    "Расчёт"
+  ],
+  "required_inputs": [
+    "length"
+  ],
+  "margins_mm": {
+    "left": 30,
+    "right": 15,
+    "top": 20,
+    "bottom": 20
+  },
+  "styles": {
+    "heading": {
+      "font": "Times New Roman",
+      "size_pt": 14,
+      "bold": true,
+      "alignment": "left",
+      "line_spacing": 1.5,
+      "first_line_mm": 0,
+      "before_pt": 0,
+      "after_pt": 6
+    },
+    "paragraph": {
+      "font": "Times New Roman",
+      "size_pt": 14,
+      "bold": false,
+      "alignment": "justify",
+      "line_spacing": 1.5,
+      "first_line_mm": 12.5,
+      "before_pt": 0,
+      "after_pt": 6
+    },
+    "caption": {
+      "font": "Times New Roman",
+      "size_pt": 14,
+      "bold": false,
+      "alignment": "left",
+      "line_spacing": 1.5,
+      "first_line_mm": 0,
+      "before_pt": 0,
+      "after_pt": 6
+    },
+    "cell": {
+      "font": "Times New Roman",
+      "size_pt": 14,
+      "bold": false,
+      "alignment": "left",
+      "line_spacing": 1.5,
+      "first_line_mm": 0,
+      "before_pt": 0,
+      "after_pt": 6
+    },
+    "figure": {
+      "font": "Times New Roman",
+      "size_pt": 14,
+      "bold": false,
+      "alignment": "center",
+      "line_spacing": 1.5,
+      "first_line_mm": 0,
+      "before_pt": 0,
+      "after_pt": 6
+    },
+    "equation": {
+      "font": "Times New Roman",
+      "size_pt": 14,
+      "bold": false,
+      "alignment": "center",
+      "line_spacing": 1.5,
+      "first_line_mm": 0,
+      "before_pt": 0,
+      "after_pt": 6
+    }
+  },
+  "sources": [
+    {
+      "file": "Демо-методичка.txt",
+      "locator": "раздел Оформление",
+      "rules": [
+        "все параметры демопрофиля"
+      ],
+      "approximate": false
+    }
+  ]
+}
