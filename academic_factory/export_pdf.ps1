@@ -16,7 +16,7 @@ try {
     $readOnly = $true
     $addToRecentFiles = $false
     $document = $word.Documents.Open([ref]$fileName, [ref]$confirmConversions, [ref]$readOnly, [ref]$addToRecentFiles)
-    $document.ExportAsFixedFormat($Pdf, 17)
+    $document.ExportAsFixedFormat($Pdf, 17, $false, 0, 0, 1, 1, 0, $false)
 }
 finally {
     $noSave = 0
