@@ -38,6 +38,13 @@ class State(unittest.TestCase):
         (self.job / "input/task.txt").write_text("edited")
         self.assertTrue(status(self.job)["stale"])
 
+    def test_changed_journal(self):
+        app.prepare_delivery(self.run_dir)
+        app.write(self.job / "issues.json", [dict(requirement="R1", location="c.2",
+                  severity="blocking", description="Ошибка", fix="Правка",
+                  recheck="Новая проверка", checked_build=self.run_dir.name)])
+        self.assertTrue(status(self.job)["stale"])
+
     def test_card_after_restart(self):
         from academic_factory.dashboard import details
         old = app.prepare_delivery(self.run_dir)

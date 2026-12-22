@@ -4,6 +4,19 @@ import re
 import unicodedata
 
 
+def example():
+    """Executable example for harnesses without access to the full manual."""
+    return {
+        "pages": ["Оглавление\nВведение ..... 2", "Введение\nТекст [1].\nРисунок 1 — Схема",
+                  "Источники\n1. Учебный пример"],
+        "pdf_checks": {"start_page": 2, "toc": {"Введение": 2},
+                       "ordered_headings": ["Введение", "Источники"],
+                       "captions": {"Рисунок": 1},
+                       "bibliography": {"heading": "Источники", "body_start_heading": "Введение",
+                                        "require_all_cited": True}},
+    }
+
+
 def _normalize(text):
     text = unicodedata.normalize("NFKC", text).replace("\u00ad", "")
     return "\n".join(" ".join(line.split()) for line in text.splitlines())

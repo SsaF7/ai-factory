@@ -595,7 +595,7 @@ def build(job_dir, legacy=False):
         report["errors"].append(f"Не удалось экспортировать PDF через Word: {details}")
     except subprocess.TimeoutExpired:
         report["errors"].append("Word не завершил экспорт PDF за 90 секунд")
-    except (OSError, ValueError, KeyError, TypeError, BadZipFile, PackageNotFoundError) as error:
+    except (OSError, ValueError, KeyError, TypeError, sqlite3.Error, BadZipFile, PackageNotFoundError) as error:
         report["errors"].append(str(error))
     if report["status"] == "draft" and pdf.exists():
         pdf.rename(run / "draft.pdf")
@@ -629,6 +629,7 @@ def prepare_delivery(run, legacy=False):
 
     review_path = local(run, "quality-review.json")
     review_hash = file_hash(review_path) if job.get("quality_gate") else None
+    reviewed = read(review_path) if review_hash else {}
     contract = check_quality_review(run, job_dir, report) if job.get("quality_gate") else {}
     if "pdf_checks" in contract:
         check_pdf_file(local(run, "report.pdf"), contract["pdf_checks"])
@@ -669,8 +670,7 @@ def prepare_delivery(run, legacy=False):
     if review_hash:
         from .memory import learn
         try:
-            if file_hash(review_path) == review_hash:
-                learn(MEMORY_DB, read(review_path), contract)
+            learn(MEMORY_DB, reviewed, contract)
         except (OSError, sqlite3.Error, ValueError) as exc:
             print(f"Комплект выдан, память не обновлена: {exc}", file=sys.stderr)
     print(delivery)
@@ -694,7 +694,7 @@ def inspect(path):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("command", choices=["build", "inspect-docx", "approve-profile", "prepare-delivery",
-                                           "status", "checkpoint", "dashboard"])
+                                           "status", "checkpoint", "dashboard", "pdf-example"])
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--decision", action="append")
     parser.add_argument("--question", action="append")
@@ -705,10 +705,16 @@ def main():
     parser.add_argument("--reviewed", action="store_true",
                         help="Подтверждает, что содержание и страницы PDF проверены")
     args = parser.parse_args()
-    if args.command != "dashboard" and not args.path:
+    if args.command not in ("dashboard", "pdf-example") and not args.path:
         parser.error("Укажите путь")
     sys.stdout.reconfigure(encoding="utf-8")
     try:
+        if args.command == "pdf-example":
+            from .pdf_checks import example, check_pdf_text
+            data = example()
+            check_pdf_text(data["pages"], data["pdf_checks"])
+            print(json.dumps(data, ensure_ascii=False, indent=2))
+            return 0
         if args.command == "dashboard":
             from .dashboard import serve
             if args.path or not 0 <= args.port <= 65535:

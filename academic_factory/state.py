@@ -38,7 +38,7 @@ def published(job, run, receipt):
     checkpoint(job, current=name, build=run.name, next_step="Комплект проверен")
 
 
-def verified(job, folder, receipt):
+def verified(folder, receipt):
     hashes = receipt["files"]
     if not {"report.docx", "report.pdf"} <= set(hashes):
         return False
@@ -64,14 +64,18 @@ def status(job):
         files = []
         if path.is_file():
             receipt = read(path)
-            ok = receipt["name"] == folder.name and verified(job, folder, receipt)
+            ok = receipt["name"] == folder.name and verified(folder, receipt)
             files = sorted(receipt["files"])
             if ok and current == folder.name:
                 try:
                     run = local(job / "output", receipt["build"])
                     report = read(run / "validation.json")
                     profile, _, template = profile_paths(card["profile"])
-                    stale = (receipt["validation"] != file_hash(run / "validation.json")
+                    closed = [i for i in issues if i.get("severity") == "blocking"]
+                    review = read(run / "quality-review.json") if receipt["review"] else {}
+                    accepted = [i for i in review.get("issues", []) if i.get("severity") == "blocking"]
+                    stale = (closed != accepted
+                             or receipt["validation"] != file_hash(run / "validation.json")
                              or report["input_hashes"] != build_inputs(job, profile, template)
                              or (receipt["review"] is not None and
                                  receipt["review"] != file_hash(run / "quality-review.json")))
@@ -89,8 +93,7 @@ def status(job):
             stage = "Проверка" if info["status"] == "built" else "Черновик"
             if current and not stale and read(job / "receipts" / (current + ".json"))["build"] == build:
                 stage = "Выдано"
-    if any(row["severity"] == "blocking" and
-           (not row.get("recheck") or row.get("checked_build") != build) for row in issues):
+    if any(row["severity"] == "blocking" and not row.get("recheck") for row in issues):
         stage = "Доработка"
         stale = bool(current)
     if stale:
