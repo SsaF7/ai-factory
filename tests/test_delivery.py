@@ -66,6 +66,19 @@ class Delivery(unittest.TestCase):
         with self.assertRaises(ValueError):
             app.prepare_delivery(other)
 
+    def test_journal(self):
+        row = dict(requirement="R1", location="стр. 2", severity="blocking", description="Ошибка единиц")
+        for build in (None, "build-old", self.run_dir.name):
+            if build:
+                row.update(checked_build=build, fix="Исправлены единицы", recheck="Сверено с СИ")
+            app.write(self.job / "issues.json", [row])
+            app.write(self.run_dir / "quality-review.json", fixture(self.run_dir) | dict(issues=[row]))
+            if build == self.run_dir.name:
+                app.prepare_delivery(self.run_dir)
+            else:
+                with self.assertRaisesRegex(ValueError, "перепроверки"):
+                    app.prepare_delivery(self.run_dir)
+
     def test_legacy(self):
         job = app.read(self.job / "job.json")
         del job["quality_gate"]

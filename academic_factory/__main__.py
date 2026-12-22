@@ -166,6 +166,8 @@ def check_quality_review(run, job_dir, report):
         raise ValueError("Укажите фактический статус независимой проверки и выполните требования матрицы")
     if report.get("warnings") and not meaningful(review.get("visual_evidence")):
         raise ValueError("Зафиксируйте разбор предупреждений PDF в visual_evidence")
+    from .issues import check
+    check(job_dir, run, review, contract)
     if "carry" in review:
         carry = review["carry"]
         prior = local(run.parent, carry["build"])

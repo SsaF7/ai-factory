@@ -12,7 +12,8 @@ class State(unittest.TestCase):
     assemble = test_delivery.Delivery.assemble
 
     def test_adapter(self):
-        for name in ("report_author", "technical_reviewer", "source_analyst"):
+        for name in ("report_author", "technical_reviewer", "source_analyst",
+                     "layout_reviewer", "calculation_reviewer"):
             role = tomllib.loads((app.ROOT / f".codex/agents/{name}.toml").read_text(encoding="utf8"))
             self.assertEqual(role["developer_instructions"].strip(),
                              (app.ROOT / f"agents/{name}.md").read_text(encoding="utf8").strip())

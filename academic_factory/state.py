@@ -48,7 +48,9 @@ def verified(job, folder, receipt):
 
 
 def status(job):
+    from .issues import journal
     job = job.resolve()
+    issues = journal(job)
     card = read(local(job, "job.json"))
     saved = snapshot(job)
     history = []
@@ -87,9 +89,13 @@ def status(job):
             stage = "Проверка" if info["status"] == "built" else "Черновик"
             if current and not stale and read(job / "receipts" / (current + ".json"))["build"] == build:
                 stage = "Выдано"
+    if any(row["severity"] == "blocking" and
+           (not row.get("recheck") or row.get("checked_build") != build) for row in issues):
+        stage = "Доработка"
+        stale = bool(current)
     if stale:
         stage = "Нужна перепроверка"
     return dict(topic=card.get("title", {}).get("topic", job.name), stage=stage, history=history,
                 build=build, current=None if stale else current, stale=stale,
                 decisions=saved.get("decisions", []), questions=saved.get("questions", []),
-                next_step=saved.get("next_step", ""), issues=saved.get("issues", []))
+                next_step=saved.get("next_step", ""), issues=issues)
