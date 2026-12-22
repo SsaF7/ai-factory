@@ -593,6 +593,9 @@ def build(job_dir, legacy=False):
         pdf.rename(run / "draft.pdf")
     report["review_pending"] = ["Содержание, расчёты и соответствие источникам", "Визуальная проверка страниц PDF"]
     write(run / "validation.json", report)
+    from .state import checkpoint
+    checkpoint(job_dir, build=run.name, next_step="Проверить сборку" if not report["errors"]
+               else "Исправить ошибки из validation.json")
     print(run / "validation.json")
     return 0 if report["status"] == "built" else 1
 
@@ -647,6 +650,8 @@ def prepare_delivery(run, legacy=False):
         delivery.rename(ready)
         delivery = ready
         write(run / "delivered.json", receipt)
+        from .state import published
+        published(job_dir, run, receipt)
     except Exception:
         (delivery / "analytical-materials.zip").unlink(missing_ok=True)
         for name in files:
@@ -673,7 +678,12 @@ def inspect(path):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("command", choices=["build", "inspect-docx", "approve-profile", "prepare-delivery"])
+    parser.add_argument("command", choices=["build", "inspect-docx", "approve-profile", "prepare-delivery",
+                                           "status", "checkpoint"])
+    parser.add_argument("--decision", action="append")
+    parser.add_argument("--question", action="append")
+    parser.add_argument("--clear-questions", action="store_true")
+    parser.add_argument("--next-step")
     parser.add_argument("path")
     parser.add_argument("--legacy", action="store_true", help="Старая карточка без матрицы")
     parser.add_argument("--reviewed", action="store_true",
@@ -681,6 +691,16 @@ def main():
     args = parser.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
     try:
+        if args.command in ("status", "checkpoint"):
+            from .state import checkpoint, snapshot, status
+            job = Path(args.path).resolve(strict=True)
+            read(local(job, "job.json"))
+            if args.command == "checkpoint":
+                saved = snapshot(job)
+                checkpoint(job, decisions=list(dict.fromkeys(saved.get("decisions", []) + (args.decision or []))),
+                           questions=[] if args.clear_questions else args.question, next_step=args.next_step)
+            print(json.dumps(status(job), ensure_ascii=False, indent=2))
+            return 0
         if args.command == "build":
             return build(Path(args.path).resolve(strict=True), args.legacy)
         if args.command == "prepare-delivery":
