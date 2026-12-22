@@ -18,7 +18,7 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Mm, Pt
 
-from .pdf_checks import check_pdf_file
+from .pdf_checks import check_pdf_file, inspect_pdf, page_hashes
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -87,6 +87,20 @@ def build_inputs(job_dir, path, template):
     return hashes
 
 
+def require_gate(job, job_dir, legacy):
+    if job.get("quality_gate") is True:
+        return
+    if (legacy and "quality_gate" not in job and "schema_version" not in job
+            and not (job_dir / "requirements-check.json").exists()):
+        return
+    raise ValueError("Нужен quality_gate: true. Для старых карточек без матрицы есть --legacy")
+
+
+def meaningful(value):
+    return (isinstance(value, str) and sum(c.isalnum() for c in value) >= 2
+            and value.strip().casefold() not in {"todo", "pass", "ok", "нет", "n/a", "тест", "да"})
+
+
 def check_requirements(job_dir):
     contract = read(local(job_dir, "requirements-check.json"))
     requirements = contract["requirements"]
@@ -103,11 +117,14 @@ def check_requirements(job_dir):
         if not local(job_dir / "input", item["file"]).is_file():
             raise ValueError("Не найден источник требования: " + item["file"])
     archive = contract.get("archive", {})
+    if len({name.casefold() for name in archive}) != len(archive):
+        raise ValueError("Повтор имени в архиве")
     for name, source in archive.items():
         if not name or "/" in name or "\\" in name or name in {".", ".."}:
             raise ValueError("Некорректное имя файла в архиве: " + name)
         if source not in {"report.docx", "report.pdf"}:
-            if not source.startswith("assets/") or not local(job_dir, source).is_file():
+            if (not source.startswith("assets/") or Path(source).as_posix() != source
+                    or not local(job_dir / "assets", source[7:]).is_file()):
                 raise ValueError("Не найден файл для архива: " + source)
         if Path(name).suffix.lower() != Path(source).suffix.lower():
             raise ValueError("Нельзя менять формат файла переименованием: " + name)
@@ -126,22 +143,42 @@ def check_quality_review(run, job_dir, report):
 
     contract = check_requirements(job_dir)
     review = read(local(run, "quality-review.json"))
-    if review.get("output_hashes") != report["output_hashes"]:
+    if review.get("output_hashes") != report["output_hashes"] or review.get("build") != run.name:
         raise ValueError("Заключение проверки относится к другой сборке")
     findings = review["requirements"]
     if set(findings) != {item["id"] for item in contract["requirements"]}:
         raise ValueError("Заключение должно охватывать все требования")
     for key, finding in findings.items():
         evidence = finding.get("evidence")
-        if finding.get("status") != "pass" or not isinstance(evidence, str) or not evidence.strip():
+        if finding.get("status") != "pass" or not all(
+                meaningful(finding.get(field)) for field in ("location", "method", "evidence")):
             raise ValueError("Не закрыто требование: " + key)
     pages = len(PdfReader(run / "report.pdf").pages)
-    if review.get("visual_pages") != list(range(1, pages + 1)):
+    visual = review.get("visual_pages")
+    if visual != list(range(1, pages + 1)) or any(type(n) is not int for n in visual):
         raise ValueError("В заключении должны быть указаны все проверенные страницы PDF")
     if review.get("archive") != contract.get("archive", {}):
         raise ValueError("Состав архива не соответствует согласованным требованиям")
-    if not review.get("reviewer") or review.get("blocking_issues") != []:
+    if not meaningful(review.get("reviewer")) or review.get("blocking_issues") != []:
         raise ValueError("Нужно завершённое заключение проверяющего без блокирующих замечаний")
+    if type(review.get("independent")) is not bool or (
+            contract.get("independent_required") and not review["independent"]):
+        raise ValueError("Укажите фактический статус независимой проверки и выполните требования матрицы")
+    if report.get("warnings") and not meaningful(review.get("visual_evidence")):
+        raise ValueError("Зафиксируйте разбор предупреждений PDF в visual_evidence")
+    if "carry" in review:
+        carry = review["carry"]
+        prior = local(run.parent, carry["build"])
+        if prior == run or prior.parent != run.parent or not prior.name.startswith("build-"):
+            raise ValueError("Нужна другая сборка")
+        receipt = read(local(prior, "delivered.json"))
+        old = page_hashes(local(prior, "report.pdf"))
+        if receipt["page_hashes"] != old or receipt["review"] != file_hash(local(prior, "quality-review.json")):
+            raise ValueError("Изменена проверенная сборка")
+        for n in carry["pages"]:
+            if (type(n) is not int or not 1 <= n <= min(pages, len(old))
+                    or old[n-1] != report["page_hashes"][n-1]):
+                raise ValueError("Изменена страница переноса")
     return contract
 
 
@@ -480,7 +517,7 @@ def replace_facsimile_pdf(pdf, original, count):
     temp.replace(pdf)
 
 
-def build(job_dir):
+def build(job_dir, legacy=False):
     output = local(job_dir, "output")
     output.mkdir(exist_ok=True)
     run = Path(mkdtemp(prefix="build-", dir=output))
@@ -489,6 +526,7 @@ def build(job_dir):
     pdf = run / "report.pdf"
     try:
         job = read(local(job_dir, "job.json"))
+        require_gate(job, job_dir, legacy)
         draft = read(local(job_dir, "draft.json"))
         path, profile, template = profile_paths(job["profile"])
         report["profile"] = job["profile"]
@@ -526,11 +564,18 @@ def build(job_dir):
                     pdf, local(job_dir / "assets", facsimile["pdf"]), len(facsimile["images"])
                 )
             report["checks"].append("Экспорт PDF из собранного DOCX")
-            if job.get("quality_gate"):
-                pdf_checks = check_requirements(job_dir).get("pdf_checks")
-                if pdf_checks is not None:
-                    check_pdf_file(pdf, pdf_checks)
-                    report["checks"].append("Порядок заголовков и ссылки PDF по заданным правилам")
+            contract = check_requirements(job_dir) if job.get("quality_gate") else {}
+            options = {}
+            if facsimile:
+                options = dict(reference=local(job_dir / "assets", facsimile["pdf"]),
+                               front_count=len(facsimile["images"]))
+            if "pdf_checks" in contract:
+                spec = contract["pdf_checks"]
+                report["warnings"] = check_pdf_file(pdf, spec, **options)
+                report["checks"].extend("PDF " + k for k in spec if k != "start_page")
+            else:
+                report["warnings"] = inspect_pdf(pdf, **options)
+            report["page_hashes"] = page_hashes(pdf)
             if input_hashes != build_inputs(job_dir, path, template):
                 raise ValueError("Исходники изменились во время сборки. Запустите сборку снова")
             report["input_hashes"] = input_hashes
@@ -552,7 +597,7 @@ def build(job_dir):
     return 0 if report["status"] == "built" else 1
 
 
-def prepare_delivery(run):
+def prepare_delivery(run, legacy=False):
     job_dir = run.parent.parent
     if run.parent.name != "output" or not run.name.startswith("build-"):
         raise ValueError("Укажите папку конкретной сборки в jobs/<работа>/output/")
@@ -560,13 +605,10 @@ def prepare_delivery(run):
     if report.get("status") != "built" or report.get("errors") or not report.get("input_hashes"):
         raise ValueError("Нужна успешная сборка с контрольными суммами. Пересоберите отчёт")
     job = read(local(job_dir, "job.json"))
+    require_gate(job, job_dir, legacy)
     path, _, template = profile_paths(job["profile"])
     if job["profile"] != report["profile"] or build_inputs(job_dir, path, template) != report["input_hashes"]:
         raise ValueError("Исходники, профиль или черновик изменились. Пересоберите отчёт")
-    contract = check_quality_review(run, job_dir, report) if job.get("quality_gate") else {}
-    if contract.get("pdf_checks") is not None:
-        check_pdf_file(local(run, "report.pdf"), contract["pdf_checks"])
-
     files = {}
     for name in ("report.docx", "report.pdf"):
         content = local(run, name).read_bytes()
@@ -574,9 +616,15 @@ def prepare_delivery(run):
             raise ValueError(f"Файл {name} изменился после сборки. Пересоберите отчёт")
         files[name] = content
 
+    review_path = local(run, "quality-review.json")
+    review_hash = file_hash(review_path) if job.get("quality_gate") else None
+    contract = check_quality_review(run, job_dir, report) if job.get("quality_gate") else {}
+    if "pdf_checks" in contract:
+        check_pdf_file(local(run, "report.pdf"), contract["pdf_checks"])
+
     output = local(job_dir, "delivery")
     output.mkdir(exist_ok=True)
-    delivery = Path(mkdtemp(prefix="ready-", dir=output))
+    delivery = Path(mkdtemp(prefix="pending-", dir=output))
     try:
         for name, content in files.items():
             (delivery / name).write_bytes(content)
@@ -591,13 +639,22 @@ def prepare_delivery(run):
             with ZipFile(delivery / "analytical-materials.zip") as package:
                 if set(package.namelist()) != set(archive) or package.testzip() is not None:
                     raise ValueError("Проверка итогового архива не пройдена")
-    except (OSError, ValueError, BadZipFile):
+        if review_hash and file_hash(review_path) != review_hash:
+            raise ValueError("Заключение изменилось при выдаче")
+        ready = delivery.with_name(delivery.name.replace("pending-", "ready-", 1))
+        receipt = dict(name=ready.name, review=review_hash, page_hashes=report.get("page_hashes"),
+                       files={p.name: file_hash(p) for p in delivery.iterdir()})
+        delivery.rename(ready)
+        delivery = ready
+        write(run / "delivered.json", receipt)
+    except Exception:
         (delivery / "analytical-materials.zip").unlink(missing_ok=True)
         for name in files:
             (delivery / name).unlink(missing_ok=True)
         delivery.rmdir()
         raise
     print(delivery)
+    return delivery
 
 
 def inspect(path):
@@ -618,17 +675,18 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("command", choices=["build", "inspect-docx", "approve-profile", "prepare-delivery"])
     parser.add_argument("path")
+    parser.add_argument("--legacy", action="store_true", help="Старая карточка без матрицы")
     parser.add_argument("--reviewed", action="store_true",
                         help="Подтверждает, что содержание и страницы PDF проверены")
     args = parser.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
     try:
         if args.command == "build":
-            return build(Path(args.path).resolve(strict=True))
+            return build(Path(args.path).resolve(strict=True), args.legacy)
         if args.command == "prepare-delivery":
             if not args.reviewed:
                 raise ValueError("После проверки содержания и страниц PDF добавьте --reviewed")
-            prepare_delivery(Path(args.path).resolve(strict=True))
+            prepare_delivery(Path(args.path).resolve(strict=True), args.legacy)
             return 0
         if args.command == "inspect-docx":
             print(json.dumps(inspect(Path(args.path)), ensure_ascii=False, indent=2))

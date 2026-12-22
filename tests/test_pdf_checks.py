@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from academic_factory.pdf_checks import check_pdf_file, check_pdf_text
+from academic_factory.pdf_checks import check_pdf_file, check_pdf_text, inspect_pdf, page_hashes
 
 
 class PdfChecksTests(unittest.TestCase):
@@ -26,6 +26,57 @@ class PdfChecksTests(unittest.TestCase):
 
     def test_valid_document(self):
         check_pdf_text(self.pages, self.spec)
+
+    def test_strict_schema(self):
+        for spec in (None, {}, {"start_page": 2}, {"ordered_heading": ["Введение"]},
+                     {"ordered_headings": []}, {"bibliography": None},
+                     {"bibliography": {"heading": "Источники", "typo": True}},
+                     {"bibliography": {"heading": "Источники", "require_all_cited": 1}},
+                     {"toc": {}}, {"toc": {"Введение": True}}, {"captions": {"Таблица": -1}}):
+            with self.subTest(spec=spec), self.assertRaises(ValueError):
+                check_pdf_text(self.pages, spec)
+
+    def test_spaced_groups(self):
+        self.pages[1] = "Введение\n[ 1 ; 2 – 3 ]"
+        check_pdf_text(self.pages, self.spec)
+        self.pages[1] += " [ 99 ]"
+        with self.assertRaisesRegex(ValueError, "99"):
+            check_pdf_text(self.pages, self.spec)
+
+    def test_toc_and_caption_counts(self):
+        self.spec.update(toc={"Введение": 2}, captions={"Таблица": 0, "Рисунок": 2})
+        self.pages[2] += "\nРисунок 1 — А\nРисунок 2 — Б"
+        check_pdf_text(self.pages, self.spec)
+        self.pages[2] += "\nРисунок 2 — В"
+        with self.assertRaisesRegex(ValueError, "Подписи"):
+            check_pdf_text(self.pages, self.spec)
+        del self.spec["captions"]
+        self.pages[0] = "Введение ...... 3"
+        with self.assertRaisesRegex(ValueError, "Оглавление"):
+            check_pdf_text(self.pages, self.spec)
+        self.spec["toc"]["Введение"] = 3
+        with self.assertRaisesRegex(ValueError, "Заголовок"):
+            check_pdf_text(self.pages, self.spec)
+
+    def test_page_identity_and_visual_warnings(self):
+        from pypdf import PdfWriter
+        from pypdf.generic import DecodedStreamObject, NameObject
+
+        with tempfile.TemporaryDirectory() as folder:
+            blank = Path(folder) / "blank.pdf"
+            marked = Path(folder) / "marked.pdf"
+            writer = PdfWriter()
+            page = writer.add_blank_page(width=200, height=200)
+            writer.write(blank)
+            stream = DecodedStreamObject()
+            stream.set_data(b"0 0 0 rg 0 50 40 40 re f")
+            page[NameObject("/Contents")] = writer._add_object(stream)
+            writer.write(marked)
+            self.assertNotEqual(page_hashes(blank), page_hashes(marked))
+            self.assertTrue(any("пустая" in s for s in inspect_pdf(blank)))
+            alerts = inspect_pdf(marked, reference=blank, front_count=1)
+            self.assertTrue(any("обрезку" in s for s in alerts))
+            self.assertTrue(any("бланк" in s for s in alerts))
 
     def test_wrong_order_rejected(self):
         pages = self.pages.copy()
