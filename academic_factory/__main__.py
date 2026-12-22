@@ -93,6 +93,7 @@ def require_gate(job, job_dir, legacy):
     if job.get("quality_gate") is True:
         return
     if (legacy and "quality_gate" not in job and "schema_version" not in job
+            and "content_gate" not in job and not (job_dir / "content-lock.json").exists()
             and not (job_dir / "requirements-check.json").exists()):
         return
     raise ValueError("Нужен quality_gate: true. Для старых карточек без матрицы есть --legacy")
@@ -166,7 +167,7 @@ def check_quality_review(run, job_dir, report):
     if not meaningful(review.get("reviewer")) or review.get("blocking_issues") != []:
         raise ValueError("Нужно завершённое заключение проверяющего без блокирующих замечаний")
     if type(review.get("independent")) is not bool or (
-            contract.get("independent_required") and not review["independent"]):
+            (contract.get("independent_required") or "content" in report) and not review["independent"]):
         raise ValueError("Укажите фактический статус независимой проверки и выполните требования матрицы")
     if report.get("warnings") and not meaningful(review.get("visual_evidence")):
         raise ValueError("Зафиксируйте разбор предупреждений PDF в visual_evidence")
@@ -523,7 +524,7 @@ def replace_facsimile_pdf(pdf, original, count):
     temp.replace(pdf)
 
 
-def build(job_dir, legacy=False):
+def build(job_dir, legacy=False, *, quiet=False):
     output = local(job_dir, "output")
     output.mkdir(exist_ok=True)
     run = Path(mkdtemp(prefix="build-", dir=output))
@@ -542,9 +543,16 @@ def build(job_dir, legacy=False):
         input_hashes = build_inputs(job_dir, path, template)
         if job.get("quality_gate"):
             from .memory import suggest
+            from . import content
             contract = check_requirements(job_dir)
             report["hints"] = suggest(MEMORY_DB, contract)
             report["checks"].append("Матрица требований и состав архива")
+            if content.active(job_dir, job, contract):
+                result = content.inspect(job_dir, contract, draft, run)
+                report["content"] = result
+                if result["errors"]:
+                    raise ValueError("\n".join(result["errors"]))
+                report["checks"].append("Обязательные пояснения и опорные фрагменты исходников")
         check_profile(profile)
         check_inputs(job_dir, job, draft, profile)
         report["checks"].append("Карточка, профиль, вариант и ссылки на файлы источников")
@@ -584,11 +592,16 @@ def build(job_dir, legacy=False):
             else:
                 report["warnings"] = inspect_pdf(pdf, **options)
             report["page_hashes"] = page_hashes(pdf)
+            if "content" in report:
+                content.check_pdf(pdf, report["content"])
+                report["checks"].append("Подтверждающие абзацы в итоговом PDF")
             if input_hashes != build_inputs(job_dir, path, template):
                 raise ValueError("Исходники изменились во время сборки. Запустите сборку снова")
             report["input_hashes"] = input_hashes
             report["output_hashes"] = {"report.docx": file_hash(draft_path), "report.pdf": file_hash(pdf)}
             draft_path.rename(run / "report.docx")
+            if "content" in report:
+                content.remember(job_dir, run)
             report["status"] = "built"
     except subprocess.CalledProcessError as error:
         details = (error.stderr or error.stdout or b"").decode("utf-8", errors="replace").strip()
@@ -604,11 +617,12 @@ def build(job_dir, legacy=False):
     from .state import checkpoint
     checkpoint(job_dir, build=run.name, next_step="Проверить сборку" if not report["errors"]
                else "Исправить ошибки из validation.json")
-    print(run / "validation.json")
+    if not quiet:
+        print(run / "validation.json")
     return 0 if report["status"] == "built" else 1
 
 
-def prepare_delivery(run, legacy=False):
+def prepare_delivery(run, legacy=False, *, quiet=False):
     job_dir = run.parent.parent
     if run.parent.name != "output" or not run.name.startswith("build-"):
         raise ValueError("Укажите папку конкретной сборки в jobs/<работа>/output/")
@@ -631,6 +645,9 @@ def prepare_delivery(run, legacy=False):
     review_hash = file_hash(review_path) if job.get("quality_gate") else None
     reviewed = read(review_path) if review_hash else {}
     contract = check_quality_review(run, job_dir, report) if job.get("quality_gate") else {}
+    from . import content
+    if content.active(job_dir, job, contract):
+        content.verify(job_dir, run, contract, report)
     if "pdf_checks" in contract:
         check_pdf_file(local(run, "report.pdf"), contract["pdf_checks"])
 
@@ -673,7 +690,8 @@ def prepare_delivery(run, legacy=False):
             learn(MEMORY_DB, reviewed, contract)
         except (OSError, sqlite3.Error, ValueError) as exc:
             print(f"Комплект выдан, память не обновлена: {exc}", file=sys.stderr)
-    print(delivery)
+    if not quiet:
+        print(delivery)
     return delivery
 
 
@@ -694,7 +712,9 @@ def inspect(path):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("command", choices=["build", "inspect-docx", "approve-profile", "prepare-delivery",
-                                           "status", "checkpoint", "dashboard", "pdf-example"])
+                                           "status", "checkpoint", "dashboard", "pdf-example",
+                                           "content-example", "preflight", "cycle", "revise-checks"])
+    parser.add_argument("--reason")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--decision", action="append")
     parser.add_argument("--question", action="append")
@@ -705,10 +725,31 @@ def main():
     parser.add_argument("--reviewed", action="store_true",
                         help="Подтверждает, что содержание и страницы PDF проверены")
     args = parser.parse_args()
-    if args.command not in ("dashboard", "pdf-example") and not args.path:
+    if args.command not in ("dashboard", "pdf-example", "content-example") and not args.path:
         parser.error("Укажите путь")
     sys.stdout.reconfigure(encoding="utf-8")
     try:
+        if args.command == "content-example":
+            from .cycle import example
+            print(json.dumps(example(), ensure_ascii=False, indent=2))
+            return 0
+        if args.command in ("cycle", "preflight", "revise-checks"):
+            from . import content
+            from .cycle import cycle
+            job = Path(args.path).resolve(strict=True)
+            if args.command == "cycle":
+                code, result = cycle(job, args.reviewed)
+            else:
+                require_gate(read(local(job, "job.json")), job, False)
+                contract = check_requirements(job)
+                if args.command == "revise-checks":
+                    content.lock(job, contract, args.reason)
+                    result, code = {"action": "locked"}, 0
+                else:
+                    result = content.inspect(job, contract, read(local(job, "draft.json")))
+                    code = int(bool(result["errors"]))
+            print(json.dumps(result, ensure_ascii=False, indent=2))
+            return code
         if args.command == "pdf-example":
             from .pdf_checks import example, check_pdf_text
             data = example()
