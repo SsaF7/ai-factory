@@ -1,0 +1,37 @@
+name: Linux checks
+on:
+  push:
+    branches: [codex/linux-support]
+  pull_request:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install dependencies
+        run: |
+          python -m pip install -r requirements.txt
+          sudo apt-get update
+          sudo apt-get install -y libreoffice-writer fonts-liberation
+      - name: Run tests
+        run: python -B -m unittest discover -s tests -b
+      - name: Verify real PDF export
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          from tempfile import TemporaryDirectory
+          from docx import Document
+          from pypdf import PdfReader
+          from academic_factory.linux_pdf import export_pdf_linux
+          with TemporaryDirectory() as tmp:
+              doc = Path(tmp) / "report.docx"
+              pdf = doc.with_suffix(".pdf")
+              document = Document()
+              document.add_paragraph("Linux export test")
+              document.save(doc)
+              export_pdf_linux(doc, pdf)
+              assert "Linux export test" in PdfReader(pdf).pages[0].extract_text()
+          PY

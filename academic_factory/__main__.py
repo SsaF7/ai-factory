@@ -453,6 +453,10 @@ def validate(path, profile, title, expected_styles, expected_cells, front_table_
 
 
 def export_pdf(docx, pdf):
+    if sys.platform.startswith("linux"):
+        from .linux_pdf import export_pdf_linux
+        export_pdf_linux(docx, pdf)
+        return
     script = Path(__file__).with_name("export_pdf.ps1")
     subprocess.run(
         ["powershell.exe", "-NoProfile", "-NonInteractive", "-File", str(script), str(docx), str(pdf)],

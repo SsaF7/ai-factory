@@ -2,7 +2,22 @@
 
 [Дорожная карта 2.0](ROADMAP.md) — переносимость между харнесами, проверки, память и локальный дашборд.
 
-Локальная фабрика отчётов. Python собирает Word, проверяет его и экспортирует PDF через установленный Microsoft Word на Windows. Инструкции для агентов хранятся в [agents](agents/). Первой проверяемой средой служит Codex.
+Локальная фабрика отчётов. Python собирает DOCX, проверяет его и экспортирует PDF через Microsoft Word в Windows или LibreOffice в Linux. Инструкции для агентов хранятся в [agents](agents/).
+
+## Linux
+
+Установите Python 3.11+, LibreOffice Writer и шрифты, используемые в шаблоне. Для Ubuntu можно установить `python3-venv libreoffice-writer fonts-liberation` через apt. Для точного оформления могут потребоваться шрифты из исходного образца.
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+bash factory.sh dashboard
+```
+
+Дашборд доступен по адресу [http://127.0.0.1:8765/](http://127.0.0.1:8765/). Для остальных команд замените `.\factory.ps1` на `bash factory.sh`. Например, `bash factory.sh build jobs/physics-lab-03`. Проверки запускаются командой `python -B -m unittest discover -s tests -b`.
+
+LibreOffice запускается с временным профилем. Результат может отличаться от Word по переносам и пагинации. После сборки проверьте страницы PDF и оглавление. Linux-проверки и реальный экспорт запускаются в GitHub Actions.
 
 [Результаты испытаний](benchmarks/RESULTS.md) · [Пилот сравнения моделей](benchmarks/README.md)
 
