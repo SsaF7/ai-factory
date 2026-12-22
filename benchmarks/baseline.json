@@ -1,0 +1,25 @@
+{
+  "revision": "d630d2c970b9c5e9a8eb7d8fcd081dfa46fedf1d",
+  "python": "3.12.16",
+  "os": "Windows",
+  "harness": "Codex",
+  "model": null,
+  "manual_edits": 0,
+  "seconds": 0.3353,
+  "missed": 2,
+  "false_alarms": 0,
+  "cases": {
+    "form": {
+      "valid": "accepted",
+      "invalid": "accepted"
+    },
+    "units": {
+      "valid": "accepted",
+      "invalid": "Источники без ссылок в тексте: [1]"
+    },
+    "diagram": {
+      "valid": "accepted",
+      "invalid": "accepted"
+    }
+  }
+}
