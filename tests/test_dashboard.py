@@ -33,6 +33,17 @@ class DashboardTests(unittest.TestCase):
         self.addCleanup(mock.stop)
         self.start()
 
+    def test_filters_theme_and_old_deliveries(self):
+        self.assertIn("af.theme", self.request("/theme.js"))
+        self.assertIn("id=mock", self.request("/?group=pending"))
+        self.info.update(questions=[], current=None, stage="Подготовка")
+        self.assertNotIn("id=mock", self.request("/?group=pending"))
+        self.assertNotIn("id=mock", self.request("/?group=ready"))
+        self.assertIn("Есть прошлые выдачи", self.request("/job?id=mock"))
+        self.job.rename(self.job.with_name("qa-example"))
+        self.assertNotIn("id=qa-example", self.request("/"))
+        self.assertIn("id=qa-example", self.request("/?demos=1"))
+
     def start(self):
         self.http = ThreadingHTTPServer(("127.0.0.1", 0), dashboard.handler(self.root))
         thread = Thread(target=self.http.serve_forever, args=(.02,), daemon=True)

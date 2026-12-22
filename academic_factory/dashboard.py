@@ -19,6 +19,14 @@ def status(job):
     return inspect_job(job)
 
 
+def display_status(job):
+    info = status(job)
+    if info["stage"] == "Подготовка" and info.get("history") and not info.get("current"):
+        return dict(info, stage="Есть прошлые выдачи",
+                    next_step=info["next_step"] or "Проверить актуальность файлов в истории")
+    return info
+
+
 def link(path, **params):
     return escape(path + "?" + urlencode(params))
 
@@ -32,55 +40,94 @@ def child(folder, name):
     return path
 
 
+def icon(name):
+    paths = {
+        "logo": "M2 7l10-5 10 5-10 5z M2 12l10 5 10-5 M2 17l10 5 10-5",
+        "grid": "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
+        "folder": "M3 6q0-2 2-2h5l2 3h7q2 0 2 2v9q0 2-2 2H5q-2 0-2-2z M3 10h18",
+        "book": "M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14",
+        "check": "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M8 12l3 3 5-6",
+        "alert": "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M12 7v6 M12 16v.2",
+        "sun": "M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0 M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1",
+        "moon": "M21 14A9 9 0 0 1 10 3a9 9 0 1 0 11 11Z",
+        "arrow": "M9 6l6 6-6 6",
+    }
+    return f'<svg aria-hidden="true" viewBox="0 0 24 24" class="{name}"><path d="{paths[name]}"/></svg>'
+
+
 def layout(title, content, page):
-    nav = "".join(f'<a href="{url}" class="{"active" if page == url else ""}">{label}</a>'
-                  for url, label in [("/", "Обзор"), ("/jobs", "Работы"), ("/memory", "Память")])
+    links = [("/", "Обзор", "grid"), ("/jobs", "Работы", "folder"), ("/memory", "База знаний", "book")]
+    nav = "".join(f'<a href="{url}" aria-current="{"page" if page == url else "false"}">{icon(key)}{label}</a>'
+                  for url, label, key in links)
     return f"""<!doctype html><html lang="ru"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{escape(title)} · Academic Factory</title><link rel="stylesheet" href="/style.css">
-<body><header><div><strong><i>AF</i> Academic Factory</strong><nav>{nav}</nav>
-<small>● &nbsp; Локально</small></div></header>
-<main><h1>{escape(title)}</h1>{content}</main></body></html>"""
+<title>{escape(title)} · Academic Factory</title><script src="/theme.js"></script>
+<link rel="stylesheet" href="/style.css">
+<body><header><div><a class="brand" href="/">{icon("logo")}Academic Factory</a><nav>{nav}</nav>
+<small>Локально</small><button id="theme" aria-label="Сменить тему">{icon("moon")}{icon("sun")}</button>
+</div></header><main><h1>{escape(title)}</h1>{content}</main></body></html>"""
 
 
-def search_box(query, placeholder):
-    return (f'<form class="search"><input type="search" name="q" aria-label="{placeholder}" '
+def search_box(query, placeholder, hidden=""):
+    return (f'<form class="search">{hidden}<input type="search" name="q" aria-label="{placeholder}" '
             f'placeholder="{placeholder}" value="{escape(query)}"><button>Найти</button></form>')
 
 
-def overview(jobs, query, page):
+def overview(jobs, query, page, group="", demos=False):
     rows = []
-    ready = pending = 0
+    ready = pending = total = examples = 0
     for job in sorted(jobs.iterdir()) if jobs.is_dir() else []:
         try:
             if not job.is_dir() or not child(job, "job.json").is_file():
                 continue
-            item = status(job)
+            if job.name.startswith(("qa-", "demo-")):
+                examples += 1
+                if not demos:
+                    continue
+            item = display_status(job)
             topic = item.get("topic") or job.name
             stage = item["stage"]
             issue = next((i["description"] for i in item["issues"] if not i.get("recheck")), None)
             hint = next(iter(item["questions"]), None) or issue or item["next_step"]
             if item["stale"]:
                 hint = "Данные изменились. Нужна повторная проверка."
-            if not any(query.casefold() in text.casefold() for text in (topic, job.name, stage)):
-                continue
-            pending += bool(item["questions"] or issue or item["stale"])
-            ready += bool(item["current"] and not item["stale"])
+            attention = bool(item["questions"] or issue or item["stale"])
+            delivered = bool(item["current"] and not item["stale"])
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             topic, stage, hint = job.name, "Ошибка", "Проверьте файлы заказа"
-            pending += 1
-        rows.append(f"""<a class="row" href="{link('/job', id=job.name)}">
+            attention, delivered = True, False
+        if not any(query.casefold() in text.casefold() for text in (topic, job.name, stage)):
+            continue
+        total += 1
+        pending += attention
+        ready += delivered
+        if (group == "pending" and not attention) or (group == "ready" and not delivered):
+            continue
+        tone = "pending" if attention else "ready" if delivered else "normal"
+        rows.append((not attention, delivered, f"""<a class="row" href="{link('/job', id=job.name)}">
         <div><b>{escape(topic)}</b><small>{escape(job.name)}</small></div>
-        <span>{escape(stage)}</span><div>{escape(hint or '—')}</div><em>→</em></a>""")
-    if page == "/":
-        summary = "".join(f"<article>{label}<strong>{n}</strong></article>" for label, n in
-                          [("Всего работ", len(rows)), ("С актуальной выдачей", ready),
-                           ("Требуют внимания", pending)])
-        top = f'<section>{summary}</section><h2>Состояние работ</h2>'
-    else:
-        top = search_box(query, "Тема, папка или этап")
+        <span class="{tone}">{escape(stage)}</span><div>{escape(hint or '—')}</div>{icon("arrow")}</a>"""))
+
+    options = {"q": query} if query else {}
+    toggle = ""
+    if examples:
+        label = "Скрыть тестовые" if demos else f"Показать тестовые ({examples})"
+        toggle = f'<a href="{link(page, **options, group=group, demos=int(not demos))}">{label}</a>'
+    if demos:
+        options["demos"] = 1
+    cards = [("", "Всего работ", total, "folder"), ("pending", "Требуют внимания", pending, "alert"),
+             ("ready", "Актуальная выдача", ready, "check")]
+    summary = "".join(
+        f'<a class="metric {key}" aria-current="{str(group == key).lower()}" '
+        f'href="{link(page, **options, group=key)}"><i>{icon(symbol)}</i>'
+        f'<div>{label}<strong>{n}</strong></div></a>' for key, label, n, symbol in cards)
+    hidden = f'<input type="hidden" name="group" value="{escape(group)}"><input type="hidden" name="demos" value="{int(demos)}">'
+    top = search_box(query, "Тема, папка или этап", hidden) if page == "/jobs" else ""
+    top += f'<section>{summary}</section><div class="bar"><h2>Список работ · {len(rows)}</h2>{toggle}</div>'
+    table = ('<div class="list"><div class="columns"><b>Работа</b><b>Этап</b><b>Следующий шаг</b></div>'
+             + "".join(row for _, _, row in sorted(rows, key=lambda r: r[:2])) + '</div>')
     return layout("Обзор" if page == "/" else "Работы",
-                  top + ("".join(rows) or "<p>Работ не найдено</p>"), page)
+                  top + (table if rows else f'<article>Работ не найдено. <a href="{page}">Сбросить фильтры</a></article>'), page)
 
 
 def details(job, info):
@@ -140,7 +187,7 @@ def knowledge(db, query, token):
             body += '<button name="action" value="disable">Отключить</button>'
         body += """<details><summary>Удалить</summary><p>Восстановить запись будет невозможно.</p>
         <button name="action" value="delete">Подтвердить удаление</button></details></form></article>"""
-    return layout("Память", body, "/memory")
+    return layout("База знаний", body, "/memory")
 
 
 def handler(root):
@@ -171,7 +218,7 @@ def handler(root):
             self.send_header("Referrer-Policy", "no-referrer")
             csp = "frame-ancestors 'self'; form-action 'self'; base-uri 'none'"
             if not filename:
-                csp += "; default-src 'none'; style-src 'self'; frame-src 'self'"
+                csp += "; default-src 'none'; style-src 'self'; script-src 'self'; frame-src 'self'"
             self.send_header("Content-Security-Policy", csp)
             self.end_headers()
             self.wfile.write(data)
@@ -184,17 +231,20 @@ def handler(root):
                 path = parsed.path
                 params = parse_qs(parsed.query, max_num_fields=6)
                 query = params.get("q", [""])[0]
+                if path == "/theme.js":
+                    return self.reply((STATIC / "theme.js").read_bytes(), "text/javascript")
                 if path == "/style.css":
                     return self.reply((STATIC / "style.css").read_bytes(), "text/css")
                 if path in ("/", "/jobs"):
-                    return self.reply(overview(jobs, query if path == "/jobs" else "", path))
+                    return self.reply(overview(jobs, query if path == "/jobs" else "", path,
+                                               params.get("group", [""])[0], params.get("demos") == ["1"]))
                 if path == "/memory":
                     return self.reply(knowledge(db, query, token))
                 if path in ("/job", "/file"):
                     job = child(jobs, params["id"][0])
                     if not child(job, "job.json").is_file():
                         return self.send_error(404)
-                    info = status(job)
+                    info = display_status(job)
                     if path == "/job":
                         return self.reply(details(job, info))
                     version, file = params["version"][0], params["file"][0]
