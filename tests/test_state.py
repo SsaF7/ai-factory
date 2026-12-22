@@ -37,3 +37,12 @@ class State(unittest.TestCase):
         app.prepare_delivery(self.run_dir)
         (self.job / "input/task.txt").write_text("edited")
         self.assertTrue(status(self.job)["stale"])
+
+    def test_card_after_restart(self):
+        from academic_factory.dashboard import details
+        old = app.prepare_delivery(self.run_dir)
+        ready = app.prepare_delivery(self.assemble())
+        page = details(self.job, status(self.job))
+        self.assertEqual(page, details(self.job, status(self.job)))
+        self.assertIn(old.name, page)
+        self.assertIn(ready.name, page.split("<iframe")[1].split(">")[0])

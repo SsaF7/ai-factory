@@ -1,0 +1,52 @@
+* { box-sizing: border-box }
+body { margin: 0; background: #f4f6f9; color: #25344a; font: 16px/1.5 "Segoe UI",sans-serif; overflow-wrap: anywhere }
+header { background: #15253c; color: white }
+header > div, main { margin: auto; max-width: 1120px; padding: 0 32px }
+header > div, nav, section, .search, header strong { display: flex; align-items: center; gap: 18px }
+header > div { justify-content: space-between }
+header strong { letter-spacing: -.45px; font-size: 19px; gap: 10px }
+i { font: 800 15px/34px "Segoe UI",sans-serif; width: 34px; background: #79e3c8; color: #143742; border-radius: 9px; text-align: center }
+a { color: #135caa; text-decoration: none }
+a:hover { text-decoration: underline }
+nav a { color: #c8d6e9; padding: 22px 8px 19px; border-bottom: 3px solid transparent }
+nav a.active { color: white; border-color: #79e3c8 }
+small { display: block; color: #626f84; font-size: 14px }
+header small { color: #79e3c8 }
+main { padding-bottom: 70px }
+h1,h2 { letter-spacing: -.035em; line-height: 1.25; font-weight: 650 }
+h1 { margin: 44px 0 26px; font-size: clamp(29px,4vw,40px) }
+h2 { font-size: 22px; margin: 32px 0 16px }
+article, .row { display: block; margin: 10px 0; border: 1px solid #dce2ec; border-radius: 14px; background: white; padding: 22px; box-shadow: 0 2px 4px #1c314508 }
+article h2, article p { margin: 12px 0 0 }
+section { align-items: stretch }
+section article { flex: 1; margin: 0; font-size: 15px; color: #526078 }
+section article:first-child { background: #2056af; color: white; border-color: transparent }
+section strong { display: block; font-size: 36px; line-height: 1; margin-top: 14px }
+.row { color: inherit; display: grid; grid-template-columns: minmax(0,1fr) 20% 35% 24px; align-items: center; gap: 20px }
+.row:hover { border-color: #6998de; text-decoration: none }
+.row b { font-size: 17px }
+.row div:last-of-type { color: #526078; font-size: 15px }
+span { display: inline-block; color: #0d6551; background: #e3f7ef; font-size: 14px; font-weight: 600; padding: 4px 10px; border-radius: 8px; width: fit-content }
+em { font-style: normal; font-size: 21px }
+.search { margin-bottom: 26px; gap: 10px }
+input, button { border-radius: 9px; padding: 10px 16px; font: inherit; border: 1px solid #ccd4df }
+input { flex: 1; min-width: 0 }
+button { background: #2056af; border-color: transparent; color: white; cursor: pointer }
+button:hover { background: #173e7d }
+article form, details { margin-top: 16px }
+summary { cursor: pointer; color: #135caa }
+form summary { color: #aa303b }
+button[value=delete] { margin-top: 12px; background: #aa303b }
+.file { display: inline-block; margin-left: 14px }
+iframe { width: 100%; height: 72vh; border: none; margin-top: 12px }
+@media(max-width: 760px) {
+  header > div, main { padding-inline: 16px }
+  header > div { flex-direction: column; gap: 0; padding-top: 18px }
+  header small, em { display: none }
+  nav a { padding: 14px 6px }
+  section { gap: 6px }
+  section article { padding: 10px; font-size: 13px; display: flex; flex-direction: column; justify-content: space-between }
+  section strong { font-size: 27px }
+  .row { grid-template-columns: 1fr; gap: 10px }
+  .file { display: block; margin: 8px 0 }
+}

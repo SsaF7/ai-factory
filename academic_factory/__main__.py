@@ -694,18 +694,30 @@ def inspect(path):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("command", choices=["build", "inspect-docx", "approve-profile", "prepare-delivery",
-                                           "status", "checkpoint"])
+                                           "status", "checkpoint", "dashboard"])
+    parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--decision", action="append")
     parser.add_argument("--question", action="append")
     parser.add_argument("--clear-questions", action="store_true")
     parser.add_argument("--next-step")
-    parser.add_argument("path")
+    parser.add_argument("path", nargs="?")
     parser.add_argument("--legacy", action="store_true", help="Старая карточка без матрицы")
     parser.add_argument("--reviewed", action="store_true",
                         help="Подтверждает, что содержание и страницы PDF проверены")
     args = parser.parse_args()
+    if args.command != "dashboard" and not args.path:
+        parser.error("Укажите путь")
     sys.stdout.reconfigure(encoding="utf-8")
     try:
+        if args.command == "dashboard":
+            from .dashboard import serve
+            if args.path or not 0 <= args.port <= 65535:
+                parser.error("Используйте dashboard --port 8765")
+            try:
+                serve(ROOT, args.port)
+            except KeyboardInterrupt:
+                pass
+            return 0
         if args.command in ("status", "checkpoint"):
             from .state import checkpoint, snapshot, status
             job = Path(args.path).resolve(strict=True)
