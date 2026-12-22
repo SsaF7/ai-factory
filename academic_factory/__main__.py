@@ -3,6 +3,7 @@ import hashlib
 import json
 import math
 import re
+import sqlite3
 import subprocess
 import sys
 from pathlib import Path
@@ -22,6 +23,7 @@ from .pdf_checks import check_pdf_file, inspect_pdf, page_hashes
 
 
 ROOT = Path(__file__).resolve().parent.parent
+MEMORY_DB = ROOT / "private" / "factory.db"
 TOKEN = re.compile(r"\{\{([a-z][a-z0-9_]*)\}\}")
 STYLES = {
     "heading": "Factory Heading",
@@ -102,12 +104,15 @@ def meaningful(value):
 
 
 def check_requirements(job_dir):
+    from .memory import CATALOG
     contract = read(local(job_dir, "requirements-check.json"))
     requirements = contract["requirements"]
     ids = set()
     if not requirements:
         raise ValueError("Матрица требований не может быть пустой")
     for item in requirements:
+        if "lesson" in item and item["lesson"] not in CATALOG:
+            raise ValueError("Неизвестный код lesson")
         if not all(isinstance(item.get(key), str) and item[key].strip()
                    for key in ("id", "file", "locator", "requirement")):
             raise ValueError("Укажите идентификатор, источник, место и требование")
@@ -149,7 +154,6 @@ def check_quality_review(run, job_dir, report):
     if set(findings) != {item["id"] for item in contract["requirements"]}:
         raise ValueError("Заключение должно охватывать все требования")
     for key, finding in findings.items():
-        evidence = finding.get("evidence")
         if finding.get("status") != "pass" or not all(
                 meaningful(finding.get(field)) for field in ("location", "method", "evidence")):
             raise ValueError("Не закрыто требование: " + key)
@@ -537,7 +541,9 @@ def build(job_dir, legacy=False):
             raise ValueError("Профиль и шаблон требуют подтверждения в этой версии")
         input_hashes = build_inputs(job_dir, path, template)
         if job.get("quality_gate"):
-            check_requirements(job_dir)
+            from .memory import suggest
+            contract = check_requirements(job_dir)
+            report["hints"] = suggest(MEMORY_DB, contract)
             report["checks"].append("Матрица требований и состав архива")
         check_profile(profile)
         check_inputs(job_dir, job, draft, profile)
@@ -660,6 +666,13 @@ def prepare_delivery(run, legacy=False):
             (delivery / name).unlink(missing_ok=True)
         delivery.rmdir()
         raise
+    if review_hash:
+        from .memory import learn
+        try:
+            if file_hash(review_path) == review_hash:
+                learn(MEMORY_DB, read(review_path), contract)
+        except (OSError, sqlite3.Error, ValueError) as exc:
+            print(f"Комплект выдан, память не обновлена: {exc}", file=sys.stderr)
     print(delivery)
     return delivery
 
@@ -701,7 +714,11 @@ def main():
                 saved = snapshot(job)
                 checkpoint(job, decisions=list(dict.fromkeys(saved.get("decisions", []) + (args.decision or []))),
                            questions=[] if args.clear_questions else args.question, next_step=args.next_step)
-            print(json.dumps(status(job), ensure_ascii=False, indent=2))
+            result = status(job)
+            if (job / "requirements-check.json").is_file():
+                from .memory import suggest
+                result["hints"] = suggest(MEMORY_DB, check_requirements(job))
+            print(json.dumps(result, ensure_ascii=False, indent=2))
             return 0
         if args.command == "build":
             return build(Path(args.path).resolve(strict=True), args.legacy)
@@ -727,7 +744,7 @@ def main():
                 with receipt.open("x", encoding="utf-8") as stream:
                     json.dump(expected, stream, indent=2)
         return 0
-    except (OSError, ValueError, KeyError, TypeError, BadZipFile, PackageNotFoundError) as error:
+    except (OSError, ValueError, KeyError, TypeError, sqlite3.Error, BadZipFile, PackageNotFoundError) as error:
         sys.stderr.reconfigure(encoding="utf-8")
         print(error, file=sys.stderr)
         return 1

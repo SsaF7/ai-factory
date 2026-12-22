@@ -20,6 +20,9 @@ class Delivery(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.job = Path(tmp.name).resolve()
+        db = patch.object(app, "MEMORY_DB", self.job / "private/factory.db")
+        db.start()
+        self.addCleanup(db.stop)
         create(self.job)
         mock = patch.object(app, "export_pdf", export)
         mock.start()
@@ -75,6 +78,8 @@ class Delivery(unittest.TestCase):
             app.write(self.run_dir / "quality-review.json", fixture(self.run_dir) | dict(issues=[row]))
             if build == self.run_dir.name:
                 app.prepare_delivery(self.run_dir)
+                from academic_factory.memory import suggest
+                self.assertEqual(suggest(app.MEMORY_DB, app.check_requirements(self.job))[0]["code"], "units")
             else:
                 with self.assertRaisesRegex(ValueError, "перепроверки"):
                     app.prepare_delivery(self.run_dir)
